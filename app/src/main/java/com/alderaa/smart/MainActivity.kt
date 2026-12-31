@@ -1,4 +1,5 @@
 package com.alderaa.smart
+
 import android.app.KeyguardManager
 import android.os.Build
 import android.os.Bundle
@@ -15,97 +16,143 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-data class Check(val title: String, val detail: String, val good: Boolean?)
+data class CheckResult(val title: String, val detail: String, val safe: Boolean?)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { ScanUI { scan() } }
+        setContent { SmartShieldScreen { runSecurityChecks() } }
     }
 
-    private fun scan(): List<Check> {
-        val keyguardManager = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
-        val hasSecureLock = keyguardManager.isDeviceSecure
-        val developerOptionsEnabled =
-            Settings.Global.getInt(contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
-        val usbDebuggingEnabled =
-            Settings.Global.getInt(contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
+    private fun runSecurityChecks(): List<CheckResult> {
+        val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+        val lockEnabled = keyguard.isDeviceSecure
+        val developerOptions = Settings.Global.getInt(
+            contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0
+        ) == 1
+        val usbDebugging = Settings.Global.getInt(
+            contentResolver, Settings.Global.ADB_ENABLED, 0
+        ) == 1
 
         return listOf(
-            Check(
+            CheckResult(
                 "قفل الشاشة",
-                if (hasSecureLock) "يوجد قفل آمن للشاشة."
-                else "لا يظهر قفل آمن. فعّل PIN أو كلمة مرور أو نمطا.",
-                hasSecureLock
+                if (lockEnabled) "يوجد رمز أو نمط أو وسيلة آمنة لقفل الشاشة."
+                else "لا يظهر وجود قفل آمن. يفضّل تفعيل PIN أو كلمة مرور أو نمط.",
+                lockEnabled
             ),
-            Check(
+            CheckResult(
                 "خيارات المطور",
-                if (developerOptionsEnabled) "مفعلة؛ عطّلها إذا لم تكن تحتاجها."
-                else "غير مفعلة.",
-                !developerOptionsEnabled
+                if (developerOptions) "مفعلة. عطّلها إذا لم تكن تحتاجها."
+                else "غير مفعلة.", !developerOptions
             ),
-            Check(
+            CheckResult(
                 "تصحيح USB",
-                if (usbDebuggingEnabled) "مفعّل؛ عطّله إذا لم تكن تستخدمه."
-                else "غير مفعّل.",
-                !usbDebuggingEnabled
+                if (usbDebugging) "مفعّل. عطّله إذا لم تكن تستخدمه."
+                else "غير مفعّل.", !usbDebugging
             ),
-            Check("إصدار Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})", null),
-            Check("تحديث الأمان", "مستوى التصحيح: ${Build.VERSION.SECURITY_PATCH}", null)
+            CheckResult(
+                "إصدار Android",
+                "الإصدار ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}).",
+                null
+            ),
+            CheckResult(
+                "تحديث أمان Android",
+                "مستوى تصحيح الأمان: ${Build.VERSION.SECURITY_PATCH}. " +
+                    "قارن التاريخ بآخر تحديث متاح لهاتفك.",
+                null
+            )
         )
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScanUI(runScan: () -> List<Check>) {
-    var checks by remember { mutableStateOf<List<Check>>(emptyList()) }
+private fun SmartShieldScreen(onScan: () -> List<CheckResult>) {
+    var results by remember { mutableStateOf<List<CheckResult>>(emptyList()) }
 
-    Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text("الدرع الذكي", fontWeight = FontWeight.Bold) }
-            )
-        }
-    ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Text("الفحص الأمني", fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                Text("يفحص إعدادات الحماية الظاهرة فقط، ولا يقرأ ملفاتك أو رسائلك.")
-                Button(onClick = { checks = runScan() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("ابدأ الفحص الآن")
-                }
+    MaterialTheme {
+        Scaffold(
+            topBar = {
+                CenterAlignedTopAppBar(
+                    title = { Text("الدرع الذكي", fontWeight = FontWeight.Bold) }
+                )
             }
-            if (checks.isNotEmpty()) {
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 item {
-                    Text(
-                        "اكتمل الفحص — ملاحظات تحتاج انتباه: ${checks.count { it.good == false }}",
-                        fontWeight = FontWeight.Bold
+                    Text("مركز الحماية", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    Text("الفحص محلي على جهازك. لا يتم إرسال بياناتك إلى خادم.")
+                    Button(
+                        onClick = { results = onScan() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("ابدأ الفحص الأمني") }
+                }
+                item {
+                    InfoCard(
+                        "تشفير البيانات",
+                        "يتضمن المشروع مساعد AES-256-GCM باستخدام Android Keystore."
                     )
                 }
-                items(checks) { check ->
-                    Card {
-                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                            val status = when (check.good) {
-                                true -> "جيد"
-                                false -> "راجع الإعداد"
-                                null -> "معلومات"
+                item {
+                    InfoCard(
+                        "الأجهزة المرتبطة",
+                        "ربط أي جهاز آخر يتطلب موافقة واضحة من صاحبه. " +
+                            "الربط عن بعد غير مفعّل في هذه النسخة."
+                    )
+                }
+                item {
+                    InfoCard(
+                        "الخصوصية",
+                        "لا يوجد تجسس خفي أو سرقة كلمات مرور أو تسجيل رسائل أو مكالمات أو موقع."
+                    )
+                }
+                if (results.isNotEmpty()) {
+                    item {
+                        val warnings = results.count { it.safe == false }
+                        Text(
+                            "نتيجة الفحص — ملاحظات تحتاج انتباه: $warnings",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp
+                        )
+                    }
+                    items(results) { result ->
+                        Card {
+                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                                val status = when (result.safe) {
+                                    true -> "جيد"
+                                    false -> "راجع الإعداد"
+                                    null -> "معلومات الجهاز"
+                                }
+                                Text("${result.title} — $status", fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(5.dp))
+                                Text(result.detail)
                             }
-                            Text("${check.title} — $status", fontWeight = FontWeight.Bold)
-                            Text(check.detail)
                         }
                     }
-                }
-                item {
-                    Text(
-                        "هذا فحص أساسي ولا يثبت خلو الهاتف من البرمجيات الخبيثة.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    item {
+                        Text(
+                            "تنبيه: هذا فحص أساسي لبعض الإعدادات فقط، " +
+                                "ولا يستطيع تأكيد خلو الهاتف من البرمجيات الخبيثة.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun InfoCard(title: String, body: String) {
+    Card {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Spacer(Modifier.height(4.dp))
+            Text(body)
         }
     }
 }
